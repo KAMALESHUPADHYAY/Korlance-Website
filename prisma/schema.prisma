@@ -1,0 +1,201 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RegistrationStatus {
+  REGISTRATION_PENDING
+  REGISTERED
+  FEE_PENDING
+  ENROLLED
+  TRAINING
+  INTERNSHIP
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum ProgramMode {
+  ONLINE
+  OFFLINE
+}
+
+enum PaymentStage {
+  STAGE_1_REGISTRATION
+  STAGE_2_PROGRAM_FEE
+}
+
+enum PaymentStatus {
+  CREATED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum EmailStatus {
+  SENT
+  FAILED
+}
+
+model ProgramConfig {
+  id                              String   @id @default("default")
+  regFeeOption1                   Int      @default(500)
+  regFeeOption2                   Int      @default(1000)
+  onlineProgramFee                Int      @default(3000)
+  offlineProgramFee               Int      @default(16000)
+  adjustRegFeeAgainstProgramFee   Boolean  @default(false)
+  stipendMaxText                  String   @default("up to ₹20,000-₹25,000 per month")
+  stipendEligibility              String   @default("Open to enrolled trainees who complete Month 1-2 foundational training and mini-projects and progress into the Month 3 live internship phase.")
+  stipendCriteria                 String   @default("[CRITERIA: Attendance, project milestones, technical review scores, code/deliverable quality, and mentor evaluation]")
+  stipendWhoPays                  String   @default("Korlance (for qualifying Month 3 live project contributors)")
+  stipendPaymentDate              String   @default("Evaluated after Month 3 internship review and processed within 15 business days of evaluation sign-off.")
+  stipendDisclaimer               String   @default("Stipend is not guaranteed and depends on performance evaluation.")
+  updatedAt                       DateTime @updatedAt
+}
+
+model Batch {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  startDate String
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
+model Registration {
+  id                       String             @id @default(cuid())
+  registrationCode         String             @unique
+  fullName                 String
+  email                    String
+  mobile                   String
+  state                    String
+  city                     String
+  collegeOrOrg             String
+  qualification            String
+  graduationYear           String
+  domain                   String
+  mode                     ProgramMode
+  preferredBatch           String
+  regChoiceAmount          Int
+  agreedLegal              Boolean            @default(false)
+  agreedPerformanceTerms   Boolean            @default(false)
+  status                   RegistrationStatus @default(REGISTRATION_PENDING)
+  stage1PaidAmount         Int                @default(0)
+  stage2PaidAmount         Int                @default(0)
+  programFeeSnapshot       Int                @default(0)
+  adminNotes               String?
+  emailFailed              Boolean            @default(false)
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+
+  payments     Payment[]
+  emailLogs    EmailLog[]
+  otps         EmailOtp[]
+  certificates Certificate[]
+  auditLogs    AuditLog[]
+
+  @@index([email, domain])
+  @@index([status])
+  @@index([mode])
+  @@index([domain])
+  @@index([createdAt])
+}
+
+model Payment {
+  id                 String        @id @default(cuid())
+  registrationId     String
+  registration       Registration  @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  stage              PaymentStage
+  amountInRupees     Int
+  amountInPaise      Int
+  currency           String        @default("INR")
+  razorpayOrderId    String        @unique
+  razorpayPaymentId  String?       @unique
+  method             String?
+  status             PaymentStatus @default(CREATED)
+  failureReason      String?
+  paidAt             DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  @@index([registrationId, stage])
+}
+
+model WebhookEvent {
+  id                String   @id @default(cuid())
+  eventId           String   @unique
+  eventType         String
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  processedAt       DateTime @default(now())
+}
+
+model EmailOtp {
+  id             String       @id @default(cuid())
+  registrationId String
+  registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  email          String
+  otpHash        String
+  attempts       Int          @default(0)
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([registrationId, createdAt])
+}
+
+model EmailLog {
+  id             String        @id @default(cuid())
+  registrationId String?
+  registration   Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  recipient      String
+  subject        String
+  template       String
+  status         EmailStatus
+  errorMessage   String?
+  attempts       Int           @default(1)
+  createdAt      DateTime      @default(now())
+
+  @@index([registrationId])
+  @@index([status])
+}
+
+model AuditLog {
+  id             String        @id @default(cuid())
+  registrationId String?
+  registration   Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  actor          String
+  action         String
+  details        String?
+  ipAddress      String?
+  createdAt      DateTime      @default(now())
+
+  @@index([registrationId])
+  @@index([createdAt])
+}
+
+model Certificate {
+  id              String       @id @default(cuid())
+  certificateCode String       @unique
+  registrationId  String
+  registration    Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  certificateType String
+  studentName     String
+  domain          String
+  mode            String
+  startDate       String
+  endDate         String
+  issuedAt        DateTime     @default(now())
+
+  @@index([registrationId])
+}
+
+model RateLimit {
+  key     String   @id
+  count   Int      @default(1)
+  resetAt DateTime
+}
